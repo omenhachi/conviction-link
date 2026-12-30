@@ -1,0 +1,52 @@
+diff --git a/src/agent.c b/src/agent.c
+index c5636df..1754713 100644
+--- a/src/agent.c
++++ b/src/agent.c
+@@ -977,6 +977,10 @@ int agent_bookkeeping(juice_agent_t *agent, timestamp_t *next_timestamp) {
+ 					} else {
+ 						entry->next_transmission = now + entry->retransmission_timeout;
+ 						entry->retransmission_timeout *= 2;
++						// conviction-link: keep the router's port open while the partner pastes a code
++						if (entry->type == AGENT_STUN_ENTRY_TYPE_CHECK &&
++						    entry->retransmission_timeout > MAX_CHECK_RETRANSMISSION_TIMEOUT)
++							entry->retransmission_timeout = MAX_CHECK_RETRANSMISSION_TIMEOUT;
+ 					}
+ 					continue;
+ 				}
+@@ -2522,10 +2526,12 @@ int agent_add_candidate_pair(juice_agent_t *agent, ice_candidate_t *local, // lo
+ 	return 0;
+ }
+ 
++int juice_test_relay_only = 0; // conviction-link: tests act as if every direct path were blocked
++
+ int agent_add_candidate_pairs_for_remote(juice_agent_t *agent, ice_candidate_t *remote) {
+ 	// Here is the trick: local non-relayed candidates are undifferentiated for sending.
+ 	// Therefore, we don't need to match remote candidates with local ones.
+-	if (agent_add_candidate_pair(agent, NULL, remote))
++	if (!juice_test_relay_only && agent_add_candidate_pair(agent, NULL, remote))
+ 		return -1;
+ 
+ 	// However, we need still to differenciate local relayed candidates
+diff --git a/src/agent.h b/src/agent.h
+index 0a4fa11..c847fbc 100644
+--- a/src/agent.h
++++ b/src/agent.h
+@@ -25,7 +25,8 @@
+ // RFC 8445: Agents MUST NOT use an RTO value smaller than 500 ms.
+ #define MIN_STUN_RETRANSMISSION_TIMEOUT 500 // msecs
+ #define LAST_STUN_RETRANSMISSION_TIMEOUT (MIN_STUN_RETRANSMISSION_TIMEOUT * 16)
+-#define MAX_STUN_CHECK_RETRANSMISSION_COUNT 6  // exponential backoff, total 39500ms
++#define MAX_STUN_CHECK_RETRANSMISSION_COUNT 180  // conviction-link: backoff capped at 5 s, about 15 min
++#define MAX_CHECK_RETRANSMISSION_TIMEOUT 5000 // conviction-link
+ #define MAX_STUN_SERVER_RETRANSMISSION_COUNT 5 // total 23500ms
+ #define STUN_TCP_TIMEOUT LAST_STUN_RETRANSMISSION_TIMEOUT
+ 
+@@ -40,7 +41,7 @@
+ // ICE Patiently Awaiting Connectivity timer
+ // RFC 8863: The RECOMMENDED duration for the PAC timer is equal to the agent's connectivity check
+ // transaction timeout, including all retransmissions.
+-#define ICE_PAC_TIMEOUT 39500 // msecs
++#define ICE_PAC_TIMEOUT 900000 // msecs, conviction-link: codes are pasted by hand
+ 
+ // Consent freshness
+ // RFC 7675: Consent expires after 30 seconds.

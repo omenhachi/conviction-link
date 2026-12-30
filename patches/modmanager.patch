@@ -1,0 +1,28 @@
+From d06105b1e5f36e6d361febc7e73c5191e39887e2 Mon Sep 17 00:00:00 2001
+From: omenhachi <60979688+omenhachi@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 19:59:01 +0000
+Subject: [PATCH] Open logs as not inheritable
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ common/scc.h | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/common/scc.h b/common/scc.h
+index 153a389..3ba8843 100644
+--- a/common/scc.h
++++ b/common/scc.h
+@@ -51,7 +51,9 @@ inline FILE* OpenLog(const char* dir, const char* name) {
+     snprintf(path, sizeof(path), "%s\\.log", dir);  // logs go in scripts\.log
+     CreateDirectoryA(path, nullptr);
+     snprintf(path, sizeof(path), "%s\\.log\\%s.log", dir, name);
+-    return _fsopen(path, "w", _SH_DENYWR);
++    // N = not inheritable. On Steam the first copy of the exe starts Ubisoft's launcher, which would
++    // otherwise keep this file open and shut the real game's copy of the mod out of it.
++    return _fsopen(path, "wN", _SH_DENYWR);
+ }
+ 
+ // One "[hh:mm:ss.mmm] text" line, flushed at once.
+-- 
+2.55.0.windows.5
+

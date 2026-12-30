@@ -1,0 +1,77 @@
+SPLINTER CELL: CONVICTION - CO-OP TEST PACK 3
+=============================================
+A test, not a finished release. No VPN: Conviction Link connects the two of
+you directly. The lobby, the join request and the host's answer work over it
+on one PC. Nobody has played a full match with it yet, and that's what we
+need you to help find out!
+
+You need
+- Your own copy of Conviction on Windows.
+- A partner with this same test pack and the SAME version of the game: Steam
+  with Steam, or Ubisoft with Ubisoft. Mixed pairs are refused for now.
+- No other Conviction mods for this test, please (Fusion Fix, scc-lan-fix).
+
+Install
+1. Close the game.
+2. Open the game's folder, then src\system. On Steam: right-click the game >
+   Manage > Browse local files.
+3. Copy version.dll and the scripts folder from this zip into src\system.
+   If you had an older test pack, replace its files. If you never had one and
+   Windows asks to replace something, stop and tell us: you have other mods.
+4. Put ConvictionLink.exe anywhere you like, such as the desktop.
+
+Windows may warn that ConvictionLink is from an unknown publisher, because it
+isn't signed. If your antivirus complains about anything here, don't switch
+it off for us: tell us what it says.
+
+Connect (before starting the game)
+1. Both open ConvictionLink.
+2. One presses HOST and gets a code like TIGER-4821, already copied. Send it
+   to your partner in a private message, or say it out loud.
+3. The other presses JOIN, types the code and presses CONNECT.
+4. Both should see CONNECTED. Leave the window open while you play.
+If Windows Firewall asks about ConvictionLink, allow it.
+
+Play
+1. Start the game, with the button or yourself. An old "System validation"
+   box may say your PC isn't supported. Press Yes. It can appear twice.
+2. Coop & Multiplayer > LAN.
+3. The host picks Create. The other presses Refresh and joins.
+4. Both set yourselves to ready. Play as far as you can.
+
+Staying safe: the traffic between you is encrypted, but your partner's PC can
+talk to your game, which is old, so only play with someone you trust. You can
+see each other's internet address, as with any direct connection. Our small
+server passes those addresses between you when you connect and keeps them in
+memory for 15 minutes at most. ConvictionLink also asks a Cloudflare server
+what your internet address is.
+
+"Couldn't reach your partner's PC" usually means one of your routers blocks
+direct connections. Tell us! A relay for that is on its way. Until then you
+can close ConvictionLink and both use Radmin VPN (free,
+https://www.radmin-vpn.com).
+
+Tell us
+- Did you get CONNECTED, and what was the ping? If not, press COPY DETAILS
+  and paste that to us. It has no addresses in it.
+- Did you see the lobby? Could you join? How far did you get?
+- The exact words of any error, such as "out of sync".
+- Your processor (Intel or AMD).
+- The files in src\system\scripts\.log. They list your network addresses, so
+  send them in a private message, not in a public channel.
+
+Uninstall
+Delete ConvictionLink.exe. From src\system delete version.dll, and in the
+scripts folder everything starting with "Conviction" (plus .log and .sync).
+Your game's own files are never changed.
+
+Credits
+LAN CO-OP, CO-OP DESYNC FIX and CO-OP SYNC are by sccmods (MIT):
+https://github.com/sccmods
+  LAN and Sync here carry our own fixes and changes. If something breaks,
+  tell us, not them.
+Ultimate ASI Loader is by ThirteenAG (MIT).
+ConvictionLink uses libjuice 1.7.6 by Paul-Louis Ageneau (MPL 2.0):
+https://github.com/paullouisageneau/libjuice
+  Our small change to it is in libjuice.patch.
+Not made or endorsed by Ubisoft. No game files are included.

@@ -1,0 +1,83 @@
+From 1ce39263c19feba01e98b60c3d2397e0de745605 Mon Sep 17 00:00:00 2001
+From: omenhachi <60979688+omenhachi@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 19:59:01 +0000
+Subject: [PATCH 1/2] Open the socket and log as not inheritable
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/ConvictionSync.cpp | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/ConvictionSync.cpp b/src/ConvictionSync.cpp
+index 5ab87d2..1f9dbbf 100644
+--- a/src/ConvictionSync.cpp
++++ b/src/ConvictionSync.cpp
+@@ -1668,7 +1668,9 @@ DWORD WINAPI NetThread(LPVOID) {
+         Log("WSAStartup failed: no settings sync");
+         return 0;
+     }
+-    g_sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
++    // Not inheritable: on Steam the first copy of the exe starts Ubisoft's launcher, which would
++    // otherwise hold the port for as long as the real game runs.
++    g_sock = WSASocketW(AF_INET, SOCK_DGRAM, IPPROTO_UDP, nullptr, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
+     sockaddr_in a{};
+     a.sin_family = AF_INET;
+     a.sin_port = htons((u_short)g_cfg.port);
+@@ -2388,7 +2390,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
+         snprintf(path, sizeof(path), "%s\\.log", g_dir);
+         CreateDirectoryA(path, nullptr);
+         snprintf(path, sizeof(path), "%s\\.log\\Conviction.Sync.log", g_dir);
+-        g_log = _fsopen(path, "w", _SH_DENYWR);
++        g_log = _fsopen(path, "wN", _SH_DENYWR);  // N = not inheritable, see NetThread
+     }
+     Log("Conviction.Sync 3 loaded: Enabled=%d UseHostSettings=%d ShareSettings=%d KeepForRestart=%d Port=%d Live=%d",
+         g_cfg.enabled, g_cfg.useHost, g_cfg.share, g_cfg.keep, g_cfg.port, g_cfg.live);
+-- 
+2.55.0.windows.5
+
+
+From 33902b960308c5ee017191aa8708e1ddef94545e Mon Sep 17 00:00:00 2001
+From: omenhachi <60979688+omenhachi@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 20:33:48 +0000
+Subject: [PATCH 2/2] Treat ConvictionLink's 127.77.x.x as the other player
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/ConvictionSync.cpp | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/src/ConvictionSync.cpp b/src/ConvictionSync.cpp
+index 1f9dbbf..d0e8e29 100644
+--- a/src/ConvictionSync.cpp
++++ b/src/ConvictionSync.cpp
+@@ -959,6 +959,9 @@ WSASendToFn g_realWSASendTo = nullptr;
+ 
+ bool Networked();
+ bool InSession();
++// ConvictionLink shows the other player at 127.77.x.x; every other loopback address is this PC.
++bool PlainLoopback(DWORD ip) { return (ip & 0xFF) == 127 && (ip >> 8 & 0xFF) != 77; }
++
+ bool AllowGameTrafficForSession(const sockaddr* to, int len, bool networked) {
+     // Live settings keep the hooks installed even when co-op sync is disabled.
+     // That mode has no negotiation thread and can never set g_coopReady.
+@@ -969,7 +972,7 @@ bool AllowGameTrafficForSession(const sockaddr* to, int len, bool networked) {
+     if (std::find(g_cfg.gamePorts.begin(), g_cfg.gamePorts.end(), port) == g_cfg.gamePorts.end()) return true;
+     DWORD ip = address->sin_addr.s_addr;
+     BYTE first = (BYTE)ip, last = (BYTE)(ip >> 24);
+-    if (!ip || ip == INADDR_BROADCAST || last == 255 || first == 127 || first >= 224) return true;
++    if (!ip || ip == INADDR_BROADCAST || last == 255 || PlainLoopback(ip) || first >= 224) return true;
+     // Discovery and session establishment teach both plugins the peer's address.
+     // Once the game marks the session networked, no gameplay datagram can pass
+     // until both sides have acknowledged the same running setup.
+@@ -998,7 +1001,7 @@ void NotePeer(const sockaddr* to, int len) {
+     if (std::find(g_cfg.gamePorts.begin(), g_cfg.gamePorts.end(), port) == g_cfg.gamePorts.end()) return;
+     DWORD ip = a->sin_addr.s_addr;
+     BYTE b0 = (BYTE)(ip & 0xFF), b3 = (BYTE)(ip >> 24);
+-    if (ip == 0 || ip == 0xFFFFFFFF || b3 == 255 || b0 == 127 || b0 >= 224) return;  // broadcast, loopback, multicast
++    if (ip == 0 || ip == 0xFFFFFFFF || b3 == 255 || PlainLoopback(ip) || b0 >= 224) return;  // broadcast, loopback, multicast
+     DWORD now = GetTickCount();
+     AcquireSRWLockExclusive(&g_peerLock);
+     Peer* p = nullptr;
+-- 
+2.55.0.windows.5
+

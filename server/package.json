@@ -1,0 +1,7 @@
+{
+  "name": "conviction-link-server",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "wrangler dev", "test": "node test/test.mjs", "deploy": "wrangler deploy" },
+  "devDependencies": { "wrangler": "4.148.0" }
+}

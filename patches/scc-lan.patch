@@ -1,0 +1,133 @@
+From 966f6f31b1818145424feb2bb50c1b4c124cb9dd Mon Sep 17 00:00:00 2001
+From: omenhachi <60979688+omenhachi@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 19:59:01 +0000
+Subject: [PATCH 1/2] Open the config server socket as not inheritable
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/ConvictionLAN.cpp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/ConvictionLAN.cpp b/src/ConvictionLAN.cpp
+index 49709fa..7958e86 100644
+--- a/src/ConvictionLAN.cpp
++++ b/src/ConvictionLAN.cpp
+@@ -422,7 +422,7 @@ void Serve(SOCKET c) {
+ DWORD WINAPI ServerThread(void*) {
+     WSADATA w;
+     WSAStartup(MAKEWORD(2, 2), &w);  // our own reference: the game may WSACleanup before the LAN menu
+-    SOCKET l = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
++    SOCKET l = WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, nullptr, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
+     sockaddr_in a = {};
+     a.sin_family = AF_INET;
+     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+-- 
+2.55.0.windows.5
+
+
+From 662343cb7fd98b1678492b70e7e2b179c675159d Mon Sep 17 00:00:00 2001
+From: omenhachi <60979688+omenhachi@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 20:33:48 +0000
+Subject: [PATCH 2/2] Search through ConvictionLink; join hosts that announce
+ no address
+
+A host that found none of its own addresses announces 0.0.0.0 port 1. The address was
+repaired but the port kept, so nobody could join.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/ConvictionLAN.cpp | 31 ++++++++++++++++++++++++++++---
+ tests/lan_test.cpp    |  6 ++++++
+ 2 files changed, 34 insertions(+), 3 deletions(-)
+
+diff --git a/src/ConvictionLAN.cpp b/src/ConvictionLAN.cpp
+index 7958e86..fb43855 100644
+--- a/src/ConvictionLAN.cpp
++++ b/src/ConvictionLAN.cpp
+@@ -222,9 +222,21 @@ bool ParseIp(const char* s, DWORD* ip) {
+     return true;
+ }
+ 
++// ConvictionLink (our peer to peer program) shows the other player at this address while it runs.
++const DWORD kLinkPeer = 0x02004D7F;  // 127.77.0.2, network order
++bool LinkRunning() {
++    HANDLE m = OpenMutexA(SYNCHRONIZE, FALSE, "ConvictionLink.Active");
++    if (m) CloseHandle(m);
++    return m != nullptr;
++}
++
+ // First hit wins: INI BindIP, SCC_BIND_IP, my_ip.txt, ZeroTier / Radmin / Hamachi adapter. 0 = every adapter.
+ // A configured address that isn't on an adapter of this PC is skipped (a stale my_ip.txt).
+ DWORD ChooseBindIp(const char** from) {
++    if (LinkRunning()) {  // a socket bound to one adapter can't reach the link
++        *from = "ConvictionLink";
++        return 0;
++    }
+     Adapter a[32];
+     int n = ListAdapters(a, 32);
+     char s[16];
+@@ -497,6 +509,11 @@ int WSAAPI Hook_bcast(SOCKET s, const char* buf, int len, int flags, const socka
+     if (!g_cfg.allAdapters || !to || tolen < (int)sizeof(sockaddr_in) || to->sa_family != AF_INET ||
+         reinterpret_cast<const sockaddr_in*>(to)->sin_addr.s_addr != INADDR_BROADCAST || LanBound(s) > 0)
+         return real(s, buf, len, flags, to, tolen);
++    if (LinkRunning()) {
++        sockaddr_in l = *reinterpret_cast<const sockaddr_in*>(to);
++        l.sin_addr.s_addr = kLinkPeer;
++        real(s, buf, len, flags, reinterpret_cast<const sockaddr*>(&l), sizeof(l));
++    }
+     DWORD now = GetTickCount();
+     if (now - g_bcastTick >= 5000 && !InterlockedExchange(&g_refreshWanted, 1)) SetEvent(g_refreshEvent);
+     DWORD b[16];
+@@ -602,21 +619,29 @@ int g_rewrites = 0;
+ void RewriteHost(BYTE* info, DWORD src) {
+     char b1[16], b2[16];
+     DWORD n = 0, first = 0, extra = 0;
++    WORD port = 0;
+     __try {
+         n = *reinterpret_cast<DWORD*>(info + 0x10);
+         BYTE* list = *reinterpret_cast<BYTE**>(info + 0x14);
+         if (!n || n > 32 || !list) return;
+         first = *reinterpret_cast<DWORD*>(list);
+         extra = *reinterpret_cast<DWORD*>(info + 0x1C);
+-        for (DWORD i = 0; i < n; ++i) *reinterpret_cast<DWORD*>(list + 8 * i) = src;
++        port = *reinterpret_cast<WORD*>(list + 4);
++        for (DWORD i = 0; i < n; ++i) {
++            DWORD* ip = reinterpret_cast<DWORD*>(list + 8 * i);
++            WORD* p = reinterpret_cast<WORD*>(list + 8 * i + 4);
++            // A host that found none of its own addresses announces 0.0.0.0 port 1: nobody can join that.
++            if (!*ip && *p < 1024) *p = kGamePort;
++            *ip = src;
++        }
+     } __except (EXCEPTION_EXECUTE_HANDLER) {
+         return;
+     }
+     if (src != g_lastHost || ++g_rewrites % 200 == 0) {
+         g_lastHost = src;
+         char b3[16];
+-        Log("Session reply from %s: %lu host address(es), first %s, extra %s -> all %s", Ip(src, b3), n, Ip(first, b1),
+-            Ip(extra, b2), b3);
++        Log("Session reply from %s: %lu host address(es), first %s:%u, extra %s -> all %s%s", Ip(src, b3), n, Ip(first, b1),
++            port, Ip(extra, b2), b3, !first && port < 1024 ? ":9103 (the host announced no address)" : "");
+     }
+ }
+ 
+diff --git a/tests/lan_test.cpp b/tests/lan_test.cpp
+index 4cc45b8..630c154 100644
+--- a/tests/lan_test.cpp
++++ b/tests/lan_test.cpp
+@@ -126,6 +126,12 @@ int main(int argc, char** argv) {
+     Check(list[0] == src.sin_addr.s_addr && list[2] == src.sin_addr.s_addr && list[4] == src.sin_addr.s_addr,
+           "every host address = sender");
+     Check(list[1] == 9103 && list[5] == 9200, "ports kept");
++    DWORD none[2] = {0, 1};  // what a real host sent when it found none of its own addresses
++    *reinterpret_cast<DWORD*>(info + 0x10) = 1;
++    *reinterpret_cast<DWORD**>(info + 0x14) = none;
++    RewriteHost(info, src.sin_addr.s_addr);
++    Check(none[0] == src.sin_addr.s_addr && none[1] == 9103, "a host without an address gets the game's port");
++    *reinterpret_cast<DWORD**>(info + 0x14) = list;
+     *reinterpret_cast<DWORD*>(info + 0x10) = 1000;
+     RewriteHost(info, 0x01020304);
+     Check(list[0] == src.sin_addr.s_addr, "absurd count left alone");
+-- 
+2.55.0.windows.5
+

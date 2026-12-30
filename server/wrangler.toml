@@ -1,0 +1,21 @@
+name = "conviction-link"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+
+[[durable_objects.bindings]]
+name = "DOOR"
+class_name = "Door"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Door"]
+
+# The relay is off until both secrets exist: TURN_KEY_ID and TURN_KEY_SECRET (wrangler secret put).
+[vars]
+RELAY = "turn.cloudflare.com:3478"
+# Daily limits, so a busy day stays inside Cloudflare's free plan.
+ROOMS_PER_DAY = "100"
+RELAYS_PER_DAY = "40"
+
+[observability]
+enabled = false
